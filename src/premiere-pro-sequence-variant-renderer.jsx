@@ -634,6 +634,69 @@
             );
         }
 
+        // If the API launch returned a success-looking value but AME still rejected
+        // every job, try starting the installed Windows executable directly, then
+        // retry only variants that did not receive a valid Job ID.
+        if (jobIdCount === 0 && variantRecords.length > 0) {
+            var retryExecutable = findMediaEncoderExecutable();
+
+            if (retryExecutable) {
+                encoderLaunchInfo.fallbackPath = retryExecutable.fsName;
+                try {
+                    encoderLaunchInfo.fallbackSucceeded = retryExecutable.execute();
+                } catch (retryLaunchError) {
+                    encoderLaunchInfo.error += (encoderLaunchInfo.error ? " | " : "") +
+                        getErrorText(retryLaunchError);
+                }
+            }
+
+            if (encoderLaunchInfo.fallbackSucceeded) {
+                try { $.sleep(8000); } catch (retrySleepError) {}
+
+                for (i = 0; i < variantRecords.length; i++) {
+                    var retryRecord = variantRecords[i];
+                    if (retryRecord.jobId) continue;
+
+                    var retryJobId = 0;
+                    try {
+                        retryJobId = app.encoder.encodeSequence(
+                            retryRecord.sequence,
+                            retryRecord.outputFile.fsName,
+                            presetFile.fsName,
+                            0,
+                            0
+                        );
+                    } catch (retryEncodeError) {
+                        retryRecord.retryError = getErrorText(retryEncodeError);
+                    }
+
+                    rawReturnValues.push(
+                        "RETRY " + retryRecord.variantNumber + "_" + retryRecord.orderDigits +
+                        ": value=" + String(retryJobId) + ", type=" + (typeof retryJobId)
+                    );
+
+                    if (isSuccessfulEncoderReturn(retryJobId)) {
+                        retryRecord.jobId = String(retryJobId);
+                        jobIdCount++;
+                        notQueuedCount--;
+                        writeManifestLine(
+                            manifest,
+                            retryRecord.variantNumber + "_" + retryRecord.orderDigits +
+                            " — RETRY JOB_ID " + retryRecord.jobId
+                        );
+                    } else {
+                        writeManifestLine(
+                            manifest,
+                            retryRecord.variantNumber + "_" + retryRecord.orderDigits +
+                            " — RETRY FAILED (value=" + String(retryJobId) +
+                            ", type=" + (typeof retryJobId) + ")" +
+                            (retryRecord.retryError ? ", error=" + retryRecord.retryError : "")
+                        );
+                    }
+                }
+            }
+        }
+
         var batchStarted = false;
         var batchResult = null;
         if (jobIdCount > 0) {
