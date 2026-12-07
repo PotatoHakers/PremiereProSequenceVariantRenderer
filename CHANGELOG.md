@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Restore the output-folder picker on every run; rendered variants are placed in a timestamped subfolder.
+- Store the selected export preset as `epr.epr` in the user settings folder and reuse it automatically without a confirmation dialog.
+- Launch AME before building the variants, wait for initialization, and fall back to the installed Windows `Adobe Media Encoder.exe` when the ExtendScript launch result is unsuccessful.
+- Restore an explicit final summary with the count of valid AME Job IDs and jobs that did not receive a Job ID.
 - Detect and adopt matching variants created by older timestamp-based releases by checking the nested clips' ProjectItem node IDs.
 - Remember the last selected EPR preset; use the saved Premiere project folder as the default output location.
 - Reuse one persistent `AUTO_Permutations` bin and stable, source-signature-based variant sequence names.
