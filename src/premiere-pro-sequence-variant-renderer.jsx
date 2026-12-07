@@ -2,12 +2,13 @@
 
 /*
     Premiere Pro Sequence Variant Renderer
-    Generate every ordering of 3 or 4 selected Premiere Pro sequences and
-    queue each generated sequence in Adobe Media Encoder.
+    Generate every ordering of 3 or 4 selected Nest sequences and
+    queue each generated parent sequence in Adobe Media Encoder.
+    Each Nest is inserted as one intact nested clip; its internal edit is not unpacked.
 
     Requirements:
     - An open Premiere Pro project.
-    - 3 or 4 selected sequence items in the Project panel.
+    - 3 or 4 selected Nest sequence items in the Project panel.
     - Adobe Media Encoder installed.
     - An Adobe Media Encoder .epr preset for H.264/MP4 output.
 
@@ -92,8 +93,8 @@
         var selectedItems = app.getCurrentProjectViewSelection();
         if (!selectedItems || selectedItems.length < MIN_SEGMENTS || selectedItems.length > MAX_SEGMENTS) {
             alert(
-                "Выдели ровно 3 или 4 готовые секвенции в Project Panel.\n\n" +
-                "Не выделяй исходные видеофайлы. Каждый сегмент должен быть отдельной Sequence."
+                "Выдели ровно 3 или 4 готовые Nest-секвенции в Project Panel.\n\n" +
+                "Не выделяй мастер-секвенцию или исходные видеофайлы."
             );
             return;
         }
@@ -104,8 +105,8 @@
             var item = selectedItems[i];
             if (!item || typeof item.isSequence !== "function" || !item.isSequence()) {
                 alert(
-                    "Элемент №" + (i + 1) + " не распознан как секвенция.\n\n" +
-                    "Выдели только Sequence items в Project Panel."
+                    "Элемент №" + (i + 1) + " не распознан как Nest-секвенция.\n\n" +
+                    "Выдели только вложенные Sequence items в Project Panel."
                 );
                 return;
             }
@@ -127,7 +128,7 @@
         var confirmation =
             "Будет создано вариантов: " + permutations.length + "\n\n" +
             "Сегменты будут расположены в алфавитном порядке исходных имён.\n" +
-            "Скрипт создаст новые секвенции и отправит их на экспорт в Adobe Media Encoder.\n\n" +
+            "Скрипт создаст новые секвенции, вставит Nest-блоки в указанном порядке и отправит их на экспорт в Adobe Media Encoder.\n\n" +
             "Продолжить?";
         if (!confirm(confirmation)) {
             return;
@@ -171,7 +172,7 @@
 
         manifest.writeln("Premiere Pro Sequence Variant Renderer");
         manifest.writeln("Run: " + runTag);
-        manifest.writeln("Source sequences (sorted alphabetically by name):");
+        manifest.writeln("Source Nest sequences (sorted alphabetically by name):");
         for (i = 0; i < sourceItems.length; i++) {
             manifest.writeln((i + 1) + " = " + sourceItems[i].name);
         }
