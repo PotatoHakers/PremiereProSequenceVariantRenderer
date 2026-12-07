@@ -186,8 +186,14 @@
         var encoderReady = false;
 
         try {
-            app.encoder.launchEncoder();
-            encoderReady = true;
+            var encoderLaunchResult = app.encoder.launchEncoder();
+            if (encoderLaunchResult === 0) {
+                encoderReady = true;
+            } else {
+                failedMessages.push(
+                    "Adobe Media Encoder не подтвердил запуск (код: " + encoderLaunchResult + ")."
+                );
+            }
         } catch (encoderLaunchError) {
             failedMessages.push(
                 "Не удалось запустить Adobe Media Encoder: " + getErrorText(encoderLaunchError)
