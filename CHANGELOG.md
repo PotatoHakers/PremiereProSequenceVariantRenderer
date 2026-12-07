@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Detect and adopt matching variants created by older timestamp-based releases by checking the nested clips' ProjectItem node IDs.
 - Remember the last selected EPR preset; use the saved Premiere project folder as the default output location.
 - Reuse one persistent `AUTO_Permutations` bin and stable, source-signature-based variant sequence names.
 - Reuse already-generated variants for the same source Nest set instead of creating duplicate sequences.
