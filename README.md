@@ -1,4 +1,4 @@
-# Premiere Pro Sequence Permutator
+# Premiere Pro Sequence Variant Renderer
 
 **Generate every possible ordering of selected Premiere Pro sequences and queue each variant for Adobe Media Encoder rendering.**
 
@@ -43,7 +43,7 @@ The script sorts selected sequences alphabetically by name. It does not split a 
 3. Open your Premiere Pro project and leave Premiere running.
 4. In VS Code, open Run and Debug and choose Attach to Premiere Pro.
 5. Attach to the running Premiere Pro host.
-6. Open src/premiere-pro-sequence-permutator.jsx.
+6. Open src/premiere-pro-sequence-variant-renderer.jsx.
 7. Run ExtendScript: Evaluate Script In Attached Host from the Command Palette (or use the extension's Eval in Host App action).
 8. Confirm the number of variants, choose an .epr preset, and choose the parent output folder.
 
