@@ -48,7 +48,7 @@ The script sorts selected Nest sequences alphabetically by name. It does not unp
 7. Run ExtendScript: Evaluate Script In Attached Host from the Command Palette (or use the extension's Eval in Host App action).
 8. Confirm the number of variants, choose an .epr preset, and choose the parent output folder.
 
-The script creates a timestamped output folder and uses one persistent project bin named `AUTO_Permutations`. Existing variants for the same set of source Nest sequences are reused instead of duplicated. The project is saved before AME submission. The manifest records raw AME API return values, job IDs, and queue events.
+The script creates a timestamped output folder and uses one persistent project bin named `AUTO_Permutations`. Existing variants for the same set of source Nest sequences are reused instead of duplicated. Variants created by older timestamp-based releases can also be adopted: their nested clip order is checked by `ProjectItem.nodeId` before they are renamed and moved into the persistent bin. The project is saved before AME submission. The manifest records raw AME API return values, job IDs, and queue events.
 
 ## Output
 
