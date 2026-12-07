@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- If the first queue submission returns no Job IDs, directly launch the installed AME executable, wait for startup, and retry only jobs without an ID.
 - Restore the output-folder picker on every run; rendered variants are placed in a timestamped subfolder.
 - Store the selected export preset as `epr.epr` in the user settings folder and reuse it automatically without a confirmation dialog.
 - Launch AME before building the variants, wait for initialization, and fall back to the installed Windows `Adobe Media Encoder.exe` when the ExtendScript launch result is unsuccessful.
