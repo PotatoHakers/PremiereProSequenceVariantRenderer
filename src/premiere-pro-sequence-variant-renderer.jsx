@@ -63,6 +63,7 @@
         if (!collection) return 0;
         if (typeof collection.numItems === "number") return collection.numItems;
         if (typeof collection.numSequences === "number") return collection.numSequences;
+        if (typeof collection.numTracks === "number") return collection.numTracks;
         if (typeof collection.length === "number") return collection.length;
         return 0;
     }
@@ -212,6 +213,65 @@
         }
     }
 
+    function sequenceMatchesOrderedItems(sequence, orderedProjectItems) {
+        try {
+            var videoTracks = sequence.videoTracks;
+            if (getCollectionCount(videoTracks) < 1) return false;
+
+            var firstVideoTrack = videoTracks[0];
+            var clips = firstVideoTrack.clips;
+            if (getCollectionCount(clips) !== orderedProjectItems.length) return false;
+
+            var i;
+            for (i = 0; i < orderedProjectItems.length; i++) {
+                var clip = clips[i];
+                if (!clip || !clip.projectItem) return false;
+
+                var actualId = String(clip.projectItem.nodeId || "");
+                var expectedId = String(orderedProjectItems[i].nodeId || "");
+                if (!actualId || !expectedId || actualId !== expectedId) return false;
+            }
+            return true;
+        } catch (errorObject) {
+            return false;
+        }
+    }
+
+    function findLegacyVariantSequence(variantNumber, orderDigits, orderedProjectItems) {
+        var sequences = app.project.sequences;
+        var count = getCollectionCount(sequences);
+        var suffix = "_" + variantNumber + "_" + orderDigits;
+        var i;
+
+        for (i = 0; i < count; i++) {
+            var candidate = sequences[i];
+            if (!candidate || !candidate.name) continue;
+
+            var candidateName = String(candidate.name);
+            if (candidateName.indexOf("AUTO_") !== 0) continue;
+            if (candidateName.length < suffix.length ||
+                candidateName.substr(candidateName.length - suffix.length) !== suffix) {
+                continue;
+            }
+
+            if (sequenceMatchesOrderedItems(candidate, orderedProjectItems)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    function adoptLegacyVariant(sequence, newName, outputBin) {
+        if (!sequence) return;
+        try { sequence.name = newName; } catch (ignored) {}
+        try {
+            if (sequence.projectItem) {
+                sequence.projectItem.name = newName;
+                sequence.projectItem.moveBin(outputBin);
+            }
+        } catch (ignoredMove) {}
+    }
+
     function isSuccessfulEncoderReturn(value) {
         // ExtendScript documentation says encodeSequence returns a job ID string
         // (or 0 on failure). Do not treat boolean true as a job ID.
@@ -349,10 +409,27 @@
 
             var sequence = findSequenceByName(sequenceName);
             var isExisting = false;
+            var migratedLegacy = false;
+
+            if (!sequence) {
+                // Migrate sequences created by earlier timestamp-based versions.
+                // Reuse only when their actual nested clip ProjectItem IDs match this exact order.
+                sequence = findLegacyVariantSequence(variantNumber, orderDigits, orderedProjectItems);
+                if (sequence) {
+                    migratedLegacy = true;
+                    adoptLegacyVariant(sequence, sequenceName, outputBin);
+                }
+            }
 
             if (sequence) {
                 isExisting = true;
                 reusedCount++;
+                if (migratedLegacy) {
+                    writeManifestLine(
+                        manifest,
+                        variantNumber + "_" + orderDigits + " — REUSED LEGACY VARIANT"
+                    );
+                }
             } else {
                 try {
                     sequence = app.project.createNewSequenceFromClips(
