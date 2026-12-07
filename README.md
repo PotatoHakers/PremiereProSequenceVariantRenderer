@@ -46,7 +46,7 @@ The script sorts selected Nest sequences alphabetically by name. It does not unp
 5. Attach to the running Premiere Pro host.
 6. Open src/premiere-pro-sequence-variant-renderer.jsx.
 7. Run ExtendScript: Evaluate Script In Attached Host from the Command Palette (or use the extension's Eval in Host App action).
-8. Confirm the number of variants, choose an .epr preset, and choose the parent output folder.
+8. Confirm the number of variants. On the first run, choose an `.epr` preset; the script copies it to a stable `epr.epr` file in the user settings folder and reuses it automatically on later runs. Choose the output folder for finished videos on every run.
 
 The script creates a timestamped subfolder inside the output folder you selected and uses one persistent project bin named `AUTO_Permutations`. Existing variants for the same set of source Nest sequences are reused instead of duplicated. Variants created by older timestamp-based releases can also be adopted: their nested clip order is checked by `ProjectItem.nodeId` before they are renamed and moved into the persistent bin. The project is saved before AME submission. The script first calls `app.encoder.launchEncoder()` and, if the result is not recognized as success, searches for and launches the installed `Adobe Media Encoder.exe` (preferring the version matching Premiere). If the API returns no Job IDs, the script makes a second direct launch attempt, waits, and retries only variants that still have no Job ID. The manifest records raw AME API return values, job IDs, and queue events.
 
