@@ -2,30 +2,25 @@
 
 /*
     Premiere Pro Sequence Variant Renderer
-    Generate every ordering of 3 or 4 selected Nest sequences and
-    queue each generated parent sequence in Adobe Media Encoder.
-    Each Nest is inserted as one intact nested clip; its internal edit is not unpacked.
+    Build all orderings of 3 or 4 selected Nest sequences and queue them in AME.
 
-    Requirements:
-    - An open Premiere Pro project.
-    - 3 or 4 selected Nest sequence items in the Project panel.
-    - Adobe Media Encoder installed.
-    - An Adobe Media Encoder .epr preset for H.264/MP4 output.
+    Each selected Nest is treated as one intact clip. Its internal edit remains
+    untouched. Generated parent sequences are saved before AME submission.
 
-    This script uses Premiere Pro's ExtendScript API. It is not an official
-    Adobe product and has not yet been runtime-tested across Premiere versions.
+    Premiere Pro 2024 / ExtendScript (Windows and macOS).
 */
 
 (function () {
     var MIN_SEGMENTS = 3;
     var MAX_SEGMENTS = 4;
+    var BIN_NAME = "AUTO_Permutations";
+    var OUTPUT_PREFIX = "Sequence_Permutations_";
     var OUTPUT_EXTENSION = "mp4";
+    var SETTINGS_FILE_NAME = "PremiereProSequenceVariantRenderer.settings";
 
     function pad(number, width) {
         var value = String(number);
-        while (value.length < width) {
-            value = "0" + value;
-        }
+        while (value.length < width) value = "0" + value;
         return value;
     }
 
@@ -45,7 +40,6 @@
             output.push(prefix);
             return;
         }
-
         for (i = 0; i < items.length; i++) {
             var remaining = items.slice(0);
             var selected = remaining.splice(i, 1)[0];
@@ -58,30 +52,173 @@
     function getErrorText(errorObject) {
         try {
             var message = errorObject.toString();
-            if (errorObject.line) {
-                message += " (line " + errorObject.line + ")";
-            }
+            if (errorObject.line) message += " (line " + errorObject.line + ")";
             return message;
         } catch (ignored) {
             return "Unknown error";
         }
     }
 
-    function writeManifestLine(manifestFile, line) {
-        if (manifestFile.open("a")) {
-            manifestFile.writeln(line);
-            manifestFile.close();
+    function getCollectionCount(collection) {
+        if (!collection) return 0;
+        if (typeof collection.numItems === "number") return collection.numItems;
+        if (typeof collection.numSequences === "number") return collection.numSequences;
+        if (typeof collection.length === "number") return collection.length;
+        return 0;
+    }
+
+    function getSettingsFile() {
+        try {
+            var userData = Folder.userData;
+            if (userData && userData.exists) {
+                return new File(userData.fsName + "/" + SETTINGS_FILE_NAME);
+            }
+        } catch (ignored) {}
+        return null;
+    }
+
+    function loadSavedPresetPath() {
+        var file = getSettingsFile();
+        if (!file || !file.exists) return "";
+        try {
+            if (!file.open("r")) return "";
+            var path = file.read();
+            file.close();
+            return String(path).replace(/[\r\n]+$/g, "");
+        } catch (errorObject) {
+            try { file.close(); } catch (ignored) {}
+            return "";
         }
     }
 
-    function getSourceIndex(sourceItem, sourceItems) {
-        var index;
-        for (index = 0; index < sourceItems.length; index++) {
-            if (sourceItems[index] === sourceItem) {
-                return index;
+    function savePresetPath(path) {
+        var file = getSettingsFile();
+        if (!file) return;
+        try {
+            if (file.open("w")) {
+                file.writeln(path);
+                file.close();
+            }
+        } catch (errorObject) {
+            try { file.close(); } catch (ignored) {}
+        }
+    }
+
+    function choosePresetFile() {
+        var savedPath = loadSavedPresetPath();
+        if (savedPath) {
+            var savedFile = new File(savedPath);
+            if (savedFile.exists) {
+                if (confirm(
+                    "Использовать ранее выбранный EPR-пресет?\n\n" + savedPath +
+                    "\n\nНажми No, чтобы выбрать другой пресет.",
+                    true,
+                    "Render preset"
+                )) {
+                    return savedFile;
+                }
             }
         }
-        return -1;
+
+        var selected = File.openDialog(
+            "Один раз выбери EPR-пресет Adobe Media Encoder (например, H.264).",
+            "*.epr"
+        );
+        if (selected) savePresetPath(selected.fsName);
+        return selected;
+    }
+
+    function getOutputParentFolder() {
+        // For a saved Premiere project, place output folders beside the .prproj.
+        try {
+            if (app.project.path) {
+                var projectFile = new File(app.project.path);
+                var projectFolder = projectFile.parent;
+                if (projectFolder && projectFolder.exists) return projectFolder;
+            }
+        } catch (ignored) {}
+
+        // Unsaved projects have no stable project folder, so ask once for this run.
+        return Folder.selectDialog("Выбери папку для результатов рендеринга");
+    }
+
+    function makeSourceSignature(sourceItems) {
+        var sourceText = "";
+        var i;
+        for (i = 0; i < sourceItems.length; i++) {
+            sourceText += "|" + String(sourceItems[i].nodeId || sourceItems[i].name);
+        }
+
+        // Small deterministic hash; same source Nest items produce the same key.
+        var hash = 0;
+        for (i = 0; i < sourceText.length; i++) {
+            hash = ((hash << 5) - hash + sourceText.charCodeAt(i)) | 0;
+        }
+        return (hash >>> 0).toString(16);
+    }
+
+    function findOrCreateOutputBin() {
+        var children = app.project.rootItem.children;
+        var count = getCollectionCount(children);
+        var exactBin = null;
+        var legacyBin = null;
+        var legacyCount = -1;
+        var i;
+
+        for (i = 0; i < count; i++) {
+            var child = children[i];
+            if (!child || child.type !== "BIN") continue;
+
+            if (child.name === BIN_NAME) {
+                exactBin = child;
+                break;
+            }
+
+            // Reuse a bin created by older timestamp-based versions.
+            if (child.name.indexOf("AUTO_Permutations_") === 0) {
+                var childCount = getCollectionCount(child.children);
+                if (childCount > legacyCount) {
+                    legacyBin = child;
+                    legacyCount = childCount;
+                }
+            }
+        }
+
+        if (exactBin) return exactBin;
+
+        if (legacyBin) {
+            try { legacyBin.name = BIN_NAME; } catch (ignored) {}
+            return legacyBin;
+        }
+
+        return app.project.rootItem.createBin(BIN_NAME);
+    }
+
+    function findSequenceByName(sequenceName) {
+        var sequences = app.project.sequences;
+        var count = getCollectionCount(sequences);
+        var i;
+        for (i = 0; i < count; i++) {
+            var sequence = sequences[i];
+            if (sequence && sequence.name === sequenceName) return sequence;
+        }
+        return null;
+    }
+
+    function writeManifestLine(file, line) {
+        if (file.open("a")) {
+            file.writeln(line);
+            file.close();
+        }
+    }
+
+    function isSuccessfulEncoderReturn(value) {
+        // ExtendScript documentation says encodeSequence returns a job ID string
+        // (or 0 on failure). Do not treat boolean true as a job ID.
+        var valueType = typeof value;
+        if (valueType !== "string" && valueType !== "number") return false;
+        var text = String(value);
+        return text.length > 0 && text !== "0";
     }
 
     try {
@@ -113,7 +250,6 @@
             sourceItems.push(item);
         }
 
-        // Use a predictable order: rename sequences with prefixes such as 01_, 02_, 03_.
         sourceItems.sort(function (first, second) {
             var firstName = String(first.name || "").toLowerCase();
             var secondName = String(second.name || "").toLowerCase();
@@ -127,42 +263,31 @@
 
         var confirmation =
             "Будет создано вариантов: " + permutations.length + "\n\n" +
-            "Сегменты будут расположены в алфавитном порядке исходных имён.\n" +
-            "Скрипт создаст новые секвенции, вставит Nest-блоки в указанном порядке и отправит их на экспорт в Adobe Media Encoder.\n\n" +
-            "Продолжить?";
-        if (!confirm(confirmation, false, "Premiere Pro Sequence Variant Renderer")) {
-            return;
-        }
+            "Nest-блоки будут переставлены в алфавитном порядке имён.\n" +
+            "Существующие варианты с теми же исходными Nest будут повторно использованы,\n" +
+            "а не созданы заново.\n\nПродолжить?";
+        if (!confirm(confirmation, false, "Premiere Pro Sequence Variant Renderer")) return;
 
-        var presetFile = File.openDialog(
-            "Выбери .epr preset Adobe Media Encoder для H.264/MP4.",
-            "*.epr"
-        );
-        if (!presetFile) {
-            return;
-        }
+        var presetFile = choosePresetFile();
+        if (!presetFile || !presetFile.exists) return;
 
-        var parentFolder = Folder.selectDialog(
-            "Выбери папку, внутри которой создать папку с результатами"
-        );
-        if (!parentFolder) {
-            return;
-        }
+        var parentFolder = getOutputParentFolder();
+        if (!parentFolder || !parentFolder.exists) return;
 
         var runTag = makeRunTag();
-        var outputFolder = new Folder(parentFolder.fsName + "/Sequence_Permutations_" + runTag);
+        var outputFolder = new Folder(parentFolder.fsName + "/" + OUTPUT_PREFIX + runTag);
         if (!outputFolder.create()) {
             alert("Не удалось создать папку:\n" + outputFolder.fsName);
             return;
         }
 
-        var outputBin = null;
-        try {
-            outputBin = app.project.rootItem.createBin("AUTO_Permutations_" + runTag);
-        } catch (binError) {
-            outputBin = null;
+        var outputBin = findOrCreateOutputBin();
+        if (!outputBin) {
+            alert("Не удалось найти или создать Bin для вариантов.");
+            return;
         }
 
+        var sourceSignature = makeSourceSignature(sourceItems);
         var manifest = new File(outputFolder.fsName + "/variants.txt");
         manifest.encoding = "UTF-8";
         if (!manifest.open("w")) {
@@ -172,42 +297,36 @@
 
         manifest.writeln("Premiere Pro Sequence Variant Renderer");
         manifest.writeln("Run: " + runTag);
-        manifest.writeln("Source Nest sequences (sorted alphabetically by name):");
+        manifest.writeln("Source signature: " + sourceSignature);
+        manifest.writeln("Output bin: " + BIN_NAME);
+        manifest.writeln("Preset: " + presetFile.fsName);
+        manifest.writeln("Source Nest sequences (alphabetical order):");
         for (i = 0; i < sourceItems.length; i++) {
             manifest.writeln((i + 1) + " = " + sourceItems[i].name);
         }
         manifest.writeln("");
         manifest.writeln("Variants:");
-        manifest.close();
 
+        var variantRecords = [];
         var createdCount = 0;
-        var queuedCount = 0;
+        var reusedCount = 0;
         var failedCount = 0;
-        var failedMessages = [];
-        var encoderReady = false;
 
-        try {
-            var encoderLaunchResult = app.encoder.launchEncoder();
-            if (encoderLaunchResult === true || encoderLaunchResult === 0) {
-                encoderReady = true;
-            } else {
-                failedMessages.push(
-                    "Adobe Media Encoder не подтвердил запуск (код: " + encoderLaunchResult + ")."
-                );
-            }
-        } catch (encoderLaunchError) {
-            failedMessages.push(
-                "Не удалось запустить Adobe Media Encoder: " + getErrorText(encoderLaunchError)
-            );
-        }
-
+        // First create/find every variant. No AME job is submitted in this loop.
         for (i = 0; i < permutations.length; i++) {
             var orderDigits = "";
             var orderedProjectItems = [];
             var j;
 
             for (j = 0; j < permutations[i].length; j++) {
-                var sourceIndex = getSourceIndex(permutations[i][j], sourceItems);
+                var sourceIndex = -1;
+                var k;
+                for (k = 0; k < sourceItems.length; k++) {
+                    if (sourceItems[k] === permutations[i][j]) {
+                        sourceIndex = k;
+                        break;
+                    }
+                }
                 if (sourceIndex < 0) {
                     orderDigits = "INVALID";
                     break;
@@ -216,120 +335,221 @@
                 orderedProjectItems.push(permutations[i][j]);
             }
 
-            var variantNumber = pad(i + 1, 3);
             if (orderDigits === "INVALID") {
                 failedCount++;
-                writeManifestLine(manifest, variantNumber + " — FAILED: source mapping");
+                writeManifestLine(manifest, "FAILED: source mapping");
                 continue;
             }
 
-            var sequenceName = "AUTO_" + runTag + "_" + variantNumber + "_" + orderDigits;
-            var newSequence = null;
+            var variantNumber = pad(i + 1, 3);
+            var sequenceName = "VAR_" + sourceSignature + "_" + variantNumber + "_" + orderDigits;
+            var outputFile = new File(
+                outputFolder.fsName + "/" + variantNumber + "_" + orderDigits + "." + OUTPUT_EXTENSION
+            );
 
-            try {
-                if (outputBin) {
-                    newSequence = app.project.createNewSequenceFromClips(
+            var sequence = findSequenceByName(sequenceName);
+            var isExisting = false;
+
+            if (sequence) {
+                isExisting = true;
+                reusedCount++;
+            } else {
+                try {
+                    sequence = app.project.createNewSequenceFromClips(
                         sequenceName,
                         orderedProjectItems,
                         outputBin
                     );
-                } else {
-                    newSequence = app.project.createNewSequenceFromClips(
-                        sequenceName,
-                        orderedProjectItems
+                } catch (createError) {
+                    sequence = null;
+                    writeManifestLine(
+                        manifest,
+                        variantNumber + "_" + orderDigits + " — CREATE FAILED: " + getErrorText(createError)
                     );
                 }
-            } catch (createError) {
-                failedMessages.push(
-                    sequenceName + ": ошибка создания секвенции — " + getErrorText(createError)
-                );
+
+                if (sequence) {
+                    createdCount++;
+                } else {
+                    failedCount++;
+                    continue;
+                }
             }
 
-            if (!newSequence) {
-                failedCount++;
-                writeManifestLine(
-                    manifest,
-                    variantNumber + "_" + orderDigits + " — FAILED: sequence creation"
-                );
-                continue;
-            }
+            variantRecords.push({
+                sequence: sequence,
+                sequenceName: sequenceName,
+                outputFile: outputFile,
+                orderDigits: orderDigits,
+                variantNumber: variantNumber,
+                reused: isExisting
+            });
+        }
 
-            createdCount++;
-            var outputFile = new File(
-                outputFolder.fsName + "/" + variantNumber + "_" + orderDigits + "." + OUTPUT_EXTENSION
+        // Save newly-created sequences before asking AME to load them from the project.
+        var saveResult;
+        try {
+            saveResult = app.project.save();
+        } catch (saveError) {
+            alert(
+                "Не удалось сохранить проект с вариантами.\n\n" +
+                getErrorText(saveError) +
+                "\n\nЗадания в Media Encoder не отправлялись."
             );
-            var jobId = 0;
+            return;
+        }
 
-            if (encoderReady) {
+        var encoderLaunchResult = null;
+        var encoderReady = false;
+        try {
+            encoderLaunchResult = app.encoder.launchEncoder();
+            encoderReady = (encoderLaunchResult === 0 || encoderLaunchResult === true);
+        } catch (encoderLaunchError) {
+            encoderReady = false;
+            writeManifestLine(manifest, "AME LAUNCH ERROR: " + getErrorText(encoderLaunchError));
+        }
+
+        if (encoderReady) {
+            // AME startup is asynchronous on some systems; give it time to initialize.
+            try { $.sleep(2500); } catch (ignored) {}
+        }
+
+        var queueEventIds = [];
+        var queueErrorEvents = [];
+        var eventBindingReady = false;
+
+        function onEncoderJobQueued(jobID) {
+            queueEventIds.push(String(jobID));
+            try { app.setSDKEventMessage("AME confirmed queued job: " + jobID, "info"); } catch (ignored) {}
+        }
+
+        function onEncoderJobError(jobID, errorMessage) {
+            queueErrorEvents.push(String(jobID) + ": " + String(errorMessage));
+            try { app.setSDKEventMessage("AME job error " + jobID + ": " + errorMessage, "error"); } catch (ignored) {}
+        }
+
+        try {
+            app.encoder.bind("onEncoderJobQueued", onEncoderJobQueued);
+            app.encoder.bind("onEncoderJobError", onEncoderJobError);
+            eventBindingReady = true;
+        } catch (bindError) {
+            writeManifestLine(manifest, "AME EVENT BIND WARNING: " + getErrorText(bindError));
+        }
+
+        var jobIdCount = 0;
+        var notQueuedCount = 0;
+        var rawReturnValues = [];
+
+        if (encoderReady) {
+            for (i = 0; i < variantRecords.length; i++) {
+                var record = variantRecords[i];
+                var jobId = 0;
+                var extension = OUTPUT_EXTENSION;
+
                 try {
-                    // workArea=0 exports the entire sequence; removeUponCompletion=0 keeps the AME job.
+                    if (record.sequence.getExportFileExtension) {
+                        var detectedExtension = record.sequence.getExportFileExtension(presetFile.fsName);
+                        if (detectedExtension) extension = String(detectedExtension).replace(/^\./, "");
+                    }
+                } catch (extensionError) {}
+
+                record.outputFile = new File(
+                    outputFolder.fsName + "/" + record.variantNumber + "_" + record.orderDigits + "." + extension
+                );
+
+                try {
                     jobId = app.encoder.encodeSequence(
-                        newSequence,
-                        outputFile.fsName,
+                        record.sequence,
+                        record.outputFile.fsName,
                         presetFile.fsName,
                         0,
                         0
                     );
                 } catch (encodeError) {
-                    failedMessages.push(
-                        sequenceName + ": ошибка добавления в очередь — " + getErrorText(encodeError)
-                    );
                     jobId = 0;
+                    record.encodeError = getErrorText(encodeError);
+                }
+
+                rawReturnValues.push(
+                    record.variantNumber + "_" + record.orderDigits +
+                    ": value=" + String(jobId) + ", type=" + (typeof jobId)
+                );
+
+                if (isSuccessfulEncoderReturn(jobId)) {
+                    record.jobId = String(jobId);
+                    jobIdCount++;
+                    writeManifestLine(
+                        manifest,
+                        record.variantNumber + "_" + record.orderDigits + " — JOB_ID " + record.jobId
+                    );
+                } else {
+                    notQueuedCount++;
+                    writeManifestLine(
+                        manifest,
+                        record.variantNumber + "_" + record.orderDigits +
+                        " — NO JOB ID (value=" + String(jobId) + ", type=" + (typeof jobId) + ")" +
+                        (record.encodeError ? ", error=" + record.encodeError : "")
+                    );
                 }
             }
-
-            if (jobId && jobId !== "0") {
-                queuedCount++;
-                writeManifestLine(manifest, variantNumber + "_" + orderDigits + " — QUEUED");
-            } else {
-                failedCount++;
-                writeManifestLine(manifest, variantNumber + "_" + orderDigits + " — NOT QUEUED");
-            }
-        }
-
-        try {
-            app.project.save();
-        } catch (saveError) {
-            failedMessages.push("Не удалось автоматически сохранить проект: " + getErrorText(saveError));
+        } else {
+            notQueuedCount = variantRecords.length;
+            writeManifestLine(
+                manifest,
+                "AME NOT READY; launchEncoder returned: " + String(encoderLaunchResult)
+            );
         }
 
         var batchStarted = false;
-        if (queuedCount > 0) {
+        var batchResult = null;
+        if (jobIdCount > 0) {
             try {
-                app.encoder.startBatch();
-                batchStarted = true;
+                batchResult = app.encoder.startBatch();
+                batchStarted = (batchResult === 0 || batchResult === true);
             } catch (batchError) {
-                failedMessages.push(
-                    "Не удалось запустить очередь Adobe Media Encoder: " + getErrorText(batchError)
-                );
+                writeManifestLine(manifest, "START BATCH ERROR: " + getErrorText(batchError));
             }
         }
 
         writeManifestLine(manifest, "");
-        writeManifestLine(manifest, "Sequences created: " + createdCount);
-        writeManifestLine(manifest, "Render jobs queued: " + queuedCount);
-        writeManifestLine(manifest, "Failures / not queued: " + failedCount);
+        writeManifestLine(manifest, "Sequences created this run: " + createdCount);
+        writeManifestLine(manifest, "Sequences reused from previous run: " + reusedCount);
+        writeManifestLine(manifest, "Job IDs returned by encodeSequence: " + jobIdCount);
+        writeManifestLine(manifest, "AME queue events observed during script: " + queueEventIds.length);
+        writeManifestLine(manifest, "AME job error events observed: " + queueErrorEvents.length);
+        writeManifestLine(manifest, "Jobs without a valid ID: " + notQueuedCount);
+        writeManifestLine(manifest, "startBatch return: " + String(batchResult));
+        writeManifestLine(manifest, "");
+        writeManifestLine(manifest, "Raw encodeSequence returns:");
+        for (i = 0; i < rawReturnValues.length; i++) writeManifestLine(manifest, rawReturnValues[i]);
+        for (i = 0; i < queueErrorEvents.length; i++) writeManifestLine(manifest, "AME ERROR EVENT: " + queueErrorEvents[i]);
 
         var summary =
             "Готово.\n\n" +
             "Всего вариантов: " + permutations.length + "\n" +
-            "Создано секвенций: " + createdCount + "\n" +
-            "Поставлено в очередь AME: " + queuedCount + "\n" +
-            "Ошибок / не добавлено в очередь: " + failedCount + "\n\n" +
-            "Папка экспорта:\n" + outputFolder.fsName + "\n\n" +
-            "Секвенции находятся в bin AUTO_Permutations_" + runTag + ".";
+            "Новых секвенций создано: " + createdCount + "\n" +
+            "Существующих секвенций повторно использовано: " + reusedCount + "\n" +
+            "AME вернул корректные Job ID: " + jobIdCount + "\n" +
+            "Событий добавления в очередь получено: " + queueEventIds.length + "\n" +
+            "Без подтверждённого Job ID: " + notQueuedCount + "\n\n" +
+            "Папка экспорта: " + outputFolder.fsName + "\n" +
+            "Bin проекта: " + BIN_NAME + "\n\n";
 
-        if (queuedCount > 0 && batchStarted) {
-            summary += "\n\nОчередь Adobe Media Encoder запущена.";
-        } else if (queuedCount > 0) {
-            summary += "\n\nЗадачи добавлены в очередь, но автоматический запуск не подтвердился. Проверь AME.";
+        if (jobIdCount > 0 && queueEventIds.length > 0) {
+            summary += "AME сообщил о добавлении заданий в очередь.";
+        } else if (jobIdCount > 0) {
+            summary +=
+                "API вернул Job ID, но событие добавления в очередь не получено.\n" +
+                "Проверь панель Queue в AME. Не запускай скрипт повторно, пока не проверим очередь.";
         } else {
-            summary += "\n\nРендеры не попали в очередь. Проверь установленный AME и выбранный .epr preset.";
+            summary +=
+                "Media Encoder не подтвердил ни одного задания.\n" +
+                "Открой файл variants.txt — в нём сохранены фактические типы и значения ответов API.";
         }
 
-        if (failedMessages.length > 0) {
-            summary += "\n\nПодробности:\n" + failedMessages.join("\n");
-        }
+        if (!eventBindingReady) summary += "\nПодписка на события AME недоступна.";
+        if (jobIdCount > 0 && !batchStarted) summary += "\nАвтозапуск очереди не подтвердился (startBatch: " + String(batchResult) + ").";
+        if (failedCount > 0) summary += "\nОшибок создания секвенций: " + failedCount + ".";
 
         alert(summary);
 
