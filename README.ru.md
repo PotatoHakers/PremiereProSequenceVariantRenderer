@@ -1,4 +1,4 @@
-# Premiere Pro Sequence Permutator
+# Premiere Pro Sequence Variant Renderer
 
 **Автоматически создаёт все возможные варианты порядка выбранных секвенций Premiere Pro и отправляет их на рендеринг в Adobe Media Encoder.**
 
@@ -47,7 +47,7 @@
 3. Открой проект в Premiere Pro и оставь программу запущенной.
 4. В VS Code открой **Run and Debug** и выбери конфигурацию **Attach to Premiere Pro**.
 5. Подключись к запущенному хосту Premiere Pro.
-6. Открой файл `src/premiere-pro-sequence-permutator.jsx`.
+6. Открой файл `src/premiere-pro-sequence-variant-renderer.jsx`.
 7. Запусти команду **ExtendScript: Evaluate Script In Attached Host** через Command Palette (или используй действие Eval in Host App расширения).
 8. Подтверди количество вариантов, выбери `.epr`-пресет и укажи родительскую папку для результатов.
 
