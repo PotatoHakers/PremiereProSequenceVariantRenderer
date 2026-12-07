@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix the confirmation dialog call for Premiere Pro ExtendScript by passing all arguments explicitly.
+
 ## 0.1.0 - Initial public preview
 
 - Add ExtendScript workflow for 3- and 4-sequence permutations.
