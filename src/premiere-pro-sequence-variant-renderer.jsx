@@ -130,7 +130,7 @@
             "Сегменты будут расположены в алфавитном порядке исходных имён.\n" +
             "Скрипт создаст новые секвенции, вставит Nest-блоки в указанном порядке и отправит их на экспорт в Adobe Media Encoder.\n\n" +
             "Продолжить?";
-        if (!confirm(confirmation)) {
+        if (!confirm(confirmation, false, "Premiere Pro Sequence Variant Renderer")) {
             return;
         }
 
