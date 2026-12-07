@@ -8,7 +8,6 @@
 - Launch AME before building the variants, wait for initialization, and fall back to the installed Windows `Adobe Media Encoder.exe` when the ExtendScript launch result is unsuccessful.
 - Restore an explicit final summary with the count of valid AME Job IDs and jobs that did not receive a Job ID.
 - Detect and adopt matching variants created by older timestamp-based releases by checking the nested clips' ProjectItem node IDs.
-- Remember the last selected EPR preset; use the saved Premiere project folder as the default output location.
 - Reuse one persistent `AUTO_Permutations` bin and stable, source-signature-based variant sequence names.
 - Reuse already-generated variants for the same source Nest set instead of creating duplicate sequences.
 - Save the Premiere project before submitting sequences to Adobe Media Encoder.
