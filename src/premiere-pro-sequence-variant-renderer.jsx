@@ -16,7 +16,8 @@
     var BIN_NAME = "AUTO_Permutations";
     var OUTPUT_PREFIX = "Sequence_Permutations_";
     var OUTPUT_EXTENSION = "mp4";
-    var SETTINGS_FILE_NAME = "PremiereProSequenceVariantRenderer.settings";
+    var PRESET_FOLDER_NAME = "PremiereProSequenceVariantRenderer";
+    var PRESET_FILE_NAME = "epr.epr";
 
     function pad(number, width) {
         var value = String(number);
@@ -68,79 +69,136 @@
         return 0;
     }
 
-    function getSettingsFile() {
+    function getPresetStoreFile() {
         try {
             var userData = Folder.userData;
-            if (userData && userData.exists) {
-                return new File(userData.fsName + "/" + SETTINGS_FILE_NAME);
-            }
-        } catch (ignored) {}
-        return null;
-    }
+            if (!userData || !userData.exists) return null;
 
-    function loadSavedPresetPath() {
-        var file = getSettingsFile();
-        if (!file || !file.exists) return "";
-        try {
-            if (!file.open("r")) return "";
-            var path = file.read();
-            file.close();
-            return String(path).replace(/[\r\n]+$/g, "");
-        } catch (errorObject) {
-            try { file.close(); } catch (ignored) {}
-            return "";
-        }
-    }
+            var presetFolder = new Folder(userData.fsName + "/" + PRESET_FOLDER_NAME);
+            if (!presetFolder.exists && !presetFolder.create()) return null;
 
-    function savePresetPath(path) {
-        var file = getSettingsFile();
-        if (!file) return;
-        try {
-            if (file.open("w")) {
-                file.writeln(path);
-                file.close();
-            }
+            return new File(presetFolder.fsName + "/" + PRESET_FILE_NAME);
         } catch (errorObject) {
-            try { file.close(); } catch (ignored) {}
+            return null;
         }
     }
 
     function choosePresetFile() {
-        var savedPath = loadSavedPresetPath();
-        if (savedPath) {
-            var savedFile = new File(savedPath);
-            if (savedFile.exists) {
-                if (confirm(
-                    "Использовать ранее выбранный EPR-пресет?\n\n" + savedPath +
-                    "\n\nНажми No, чтобы выбрать другой пресет.",
-                    true,
-                    "Render preset"
-                )) {
-                    return savedFile;
-                }
-            }
-        }
+        // The selected preset is copied once to a stable default filename: epr.epr.
+        // Future runs reuse this file silently and do not ask the user to type a name.
+        var storedPreset = getPresetStoreFile();
+        if (storedPreset && storedPreset.exists) return storedPreset;
 
         var selected = File.openDialog(
-            "Один раз выбери EPR-пресет Adobe Media Encoder (например, H.264).",
+            "Первый запуск: выбери EPR-пресет. Он будет сохранён как epr.epr и далее подхватываться автоматически.",
             "*.epr"
         );
-        if (selected) savePresetPath(selected.fsName);
+        if (!selected) return null;
+
+        if (storedPreset) {
+            try {
+                if (selected.copy(storedPreset.fsName) && storedPreset.exists) {
+                    return storedPreset;
+                }
+            } catch (copyError) {}
+        }
+
+        // If copying to the user settings folder fails, use the selected preset directly.
         return selected;
     }
 
     function getOutputParentFolder() {
-        // For a saved Premiere project, place output folders beside the .prproj.
-        try {
-            if (app.project.path) {
-                var projectFile = new File(app.project.path);
-                var projectFolder = projectFile.parent;
-                if (projectFolder && projectFolder.exists) return projectFolder;
-            }
-        } catch (ignored) {}
+        // Ask for the destination on every run, as requested.
+        return Folder.selectDialog("Выбери папку, куда сохранить готовые видео");
+    }
 
-        // Unsaved projects have no stable project folder, so ask once for this run.
-        return Folder.selectDialog("Выбери папку для результатов рендеринга");
+    function findMediaEncoderExecutable() {
+        var programFiles = "";
+        try { programFiles = $.getenv("ProgramFiles"); } catch (ignored) {}
+        if (!programFiles) programFiles = "C:/Program Files";
+
+        var searchRoots = [
+            new Folder(programFiles + "/Adobe")
+        ];
+
+        var programFilesX86 = "";
+        try { programFilesX86 = $.getenv("ProgramFiles(x86)"); } catch (ignoredX86) {}
+        if (programFilesX86 && programFilesX86 !== programFiles) {
+            searchRoots.push(new Folder(programFilesX86 + "/Adobe"));
+        }
+
+        var premiereMajor = 0;
+        try {
+            premiereMajor = parseInt(String(app.version).split(".")[0], 10);
+        } catch (ignoredVersion) {}
+
+        var preferredYear = premiereMajor ? String(2000 + premiereMajor) : "";
+        var i;
+        var candidates = [];
+
+        for (i = 0; i < searchRoots.length; i++) {
+            var root = searchRoots[i];
+            if (!root || !root.exists) continue;
+
+            var folders = root.getFiles("Adobe Media Encoder*");
+            var j;
+            for (j = 0; j < folders.length; j++) {
+                if (!(folders[j] instanceof Folder)) continue;
+                candidates.push(folders[j]);
+            }
+        }
+
+        // Prefer the AME year matching the running Premiere major version.
+        for (i = 0; i < candidates.length; i++) {
+            if (preferredYear && candidates[i].name.indexOf(preferredYear) >= 0) {
+                var preferredExe = new File(candidates[i].fsName + "/Adobe Media Encoder.exe");
+                if (preferredExe.exists) return preferredExe;
+            }
+        }
+
+        for (i = candidates.length - 1; i >= 0; i--) {
+            var executable = new File(candidates[i].fsName + "/Adobe Media Encoder.exe");
+            if (executable.exists) return executable;
+        }
+
+        return null;
+    }
+
+    function launchMediaEncoder() {
+        var info = {
+            apiResult: "not called",
+            apiSucceeded: false,
+            fallbackPath: "",
+            fallbackSucceeded: false,
+            error: ""
+        };
+
+        // Adobe recommends launching AME early because startup may take time.
+        try {
+            info.apiResult = app.encoder.launchEncoder();
+            info.apiSucceeded = (info.apiResult === 0 || info.apiResult === true);
+        } catch (launchError) {
+            info.error = getErrorText(launchError);
+        }
+
+        // Fallback: launch the matching Windows AME executable directly if API launch
+        // fails or returns an unrecognized value.
+        if (!info.apiSucceeded) {
+            var executable = findMediaEncoderExecutable();
+            if (executable) {
+                info.fallbackPath = executable.fsName;
+                try {
+                    info.fallbackSucceeded = executable.execute();
+                } catch (executeError) {
+                    info.error += (info.error ? " | " : "") + getErrorText(executeError);
+                }
+            }
+        }
+
+        // Allow AME to finish initializing before encodeSequence() is called.
+        try { $.sleep(7000); } catch (sleepError) {}
+
+        return info;
     }
 
     function makeSourceSignature(sourceItems) {
@@ -328,6 +386,9 @@
             "а не созданы заново.\n\nПродолжить?";
         if (!confirm(confirmation, false, "Premiere Pro Sequence Variant Renderer")) return;
 
+        // Launch Media Encoder before preparing the render jobs, so it has time to initialize.
+        var encoderLaunchInfo = launchMediaEncoder();
+
         var presetFile = choosePresetFile();
         if (!presetFile || !presetFile.exists) return;
 
@@ -476,19 +537,15 @@
             return;
         }
 
-        var encoderLaunchResult = null;
-        var encoderReady = false;
-        try {
-            encoderLaunchResult = app.encoder.launchEncoder();
-            encoderReady = (encoderLaunchResult === 0 || encoderLaunchResult === true);
-        } catch (encoderLaunchError) {
-            encoderReady = false;
-            writeManifestLine(manifest, "AME LAUNCH ERROR: " + getErrorText(encoderLaunchError));
-        }
-
-        if (encoderReady) {
-            // AME startup is asynchronous on some systems; give it time to initialize.
-            try { $.sleep(2500); } catch (ignored) {}
+        // Do not gate encodeSequence() on launchEncoder()'s return value:
+        // some PPro builds report a different success type, and AME may already be running.
+        var encoderReady = true;
+        if (!encoderLaunchInfo.apiSucceeded && !encoderLaunchInfo.fallbackSucceeded) {
+            writeManifestLine(
+                manifest,
+                "AME LAUNCH WARNING: API result=" + String(encoderLaunchInfo.apiResult) +
+                "; error=" + encoderLaunchInfo.error
+            );
         }
 
         var queueEventIds = [];
@@ -582,7 +639,7 @@
         if (jobIdCount > 0) {
             try {
                 batchResult = app.encoder.startBatch();
-                batchStarted = (batchResult === 0 || batchResult === true);
+                batchStarted = (batchResult === 0 || batchResult === 1 || batchResult === true);
             } catch (batchError) {
                 writeManifestLine(manifest, "START BATCH ERROR: " + getErrorText(batchError));
             }
@@ -591,6 +648,11 @@
         writeManifestLine(manifest, "");
         writeManifestLine(manifest, "Sequences created this run: " + createdCount);
         writeManifestLine(manifest, "Sequences reused from previous run: " + reusedCount);
+        writeManifestLine(manifest, "AME launch API result: " + String(encoderLaunchInfo.apiResult));
+        writeManifestLine(manifest, "AME launch API succeeded: " + encoderLaunchInfo.apiSucceeded);
+        writeManifestLine(manifest, "AME fallback executable: " + encoderLaunchInfo.fallbackPath);
+        writeManifestLine(manifest, "AME fallback succeeded: " + encoderLaunchInfo.fallbackSucceeded);
+        writeManifestLine(manifest, "AME launch error: " + encoderLaunchInfo.error);
         writeManifestLine(manifest, "Job IDs returned by encodeSequence: " + jobIdCount);
         writeManifestLine(manifest, "AME queue events observed during script: " + queueEventIds.length);
         writeManifestLine(manifest, "AME job error events observed: " + queueErrorEvents.length);
@@ -610,6 +672,9 @@
             "Событий добавления в очередь получено: " + queueEventIds.length + "\n" +
             "Без подтверждённого Job ID: " + notQueuedCount + "\n\n" +
             "Папка экспорта: " + outputFolder.fsName + "\n" +
+            "EPR-пресет: " + presetFile.name + "\n" +
+            "AME launchEncoder(): " + String(encoderLaunchInfo.apiResult) + "\n" +
+            "AME fallback запуск: " + (encoderLaunchInfo.fallbackSucceeded ? "успешно" : "не потребовался / не выполнен") + "\n" +
             "Bin проекта: " + BIN_NAME + "\n\n";
 
         if (jobIdCount > 0 && queueEventIds.length > 0) {
@@ -625,6 +690,11 @@
         }
 
         if (!eventBindingReady) summary += "\nПодписка на события AME недоступна.";
+        if (!encoderLaunchInfo.apiSucceeded && !encoderLaunchInfo.fallbackSucceeded) {
+            summary += "\nНе удалось подтвердить запуск AME. Ошибка: " +
+                (encoderLaunchInfo.error || "API result = " + String(encoderLaunchInfo.apiResult)) +
+                "\nПроверь, установлен ли Adobe Media Encoder 2024.";
+        }
         if (jobIdCount > 0 && !batchStarted) summary += "\nАвтозапуск очереди не подтвердился (startBatch: " + String(batchResult) + ").";
         if (failedCount > 0) summary += "\nОшибок создания секвенций: " + failedCount + ".";
 
