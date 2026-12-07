@@ -642,11 +642,13 @@
 
             if (retryExecutable) {
                 encoderLaunchInfo.fallbackPath = retryExecutable.fsName;
-                try {
-                    encoderLaunchInfo.fallbackSucceeded = retryExecutable.execute();
-                } catch (retryLaunchError) {
-                    encoderLaunchInfo.error += (encoderLaunchInfo.error ? " | " : "") +
-                        getErrorText(retryLaunchError);
+                if (!encoderLaunchInfo.fallbackSucceeded) {
+                    try {
+                        encoderLaunchInfo.fallbackSucceeded = retryExecutable.execute();
+                    } catch (retryLaunchError) {
+                        encoderLaunchInfo.error += (encoderLaunchInfo.error ? " | " : "") +
+                            getErrorText(retryLaunchError);
+                    }
                 }
             }
 
