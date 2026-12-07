@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Accept both boolean `true` and numeric `0` as successful `launchEncoder()` results across Premiere Pro versions.
 - Fix the confirmation dialog call for Premiere Pro ExtendScript by passing all arguments explicitly.
 
 ## 0.1.0 - Initial public preview
