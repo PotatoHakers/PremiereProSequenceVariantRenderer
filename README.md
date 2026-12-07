@@ -8,14 +8,14 @@
 
 ## What it does
 
-Select 3 or 4 sequence items in the Premiere Pro Project panel. The script creates every unique ordering:
+Select 3 or 4 **Nest sequences** in the Premiere Pro Project panel. Each Nest can contain any number of video, audio, title, and effect layers; the script treats each Nest as one intact block and creates every unique ordering:
 
 | Selected segments | Variants |
 | ---: | ---: |
 | 3 | 6 |
 | 4 | 24 |
 
-For each ordering, it creates a new Premiere Pro sequence, places it in a generated project bin, and submits it to Adobe Media Encoder (AME). It also creates an output folder and a variants.txt manifest mapping numeric IDs to source sequence names.
+For each ordering, it creates a new parent Premiere Pro sequence and inserts the selected Nests as nested clips in that order. The original Nests and the original master edit are left untouched. Generated sequences are placed in a project bin and submitted to Adobe Media Encoder (AME). It also creates an output folder and a variants.txt manifest mapping numeric IDs to source sequence names.
 
 ## Requirements
 
@@ -29,12 +29,13 @@ The current implementation is an ExtendScript JSX script. Adobe has moved new th
 
 ## Prepare your Premiere project
 
-1. Make each segment a separate Premiere Pro sequence. Keep that segment's video, audio, titles, effects, and layers inside its sequence.
-2. Name the source sequences so they sort in the intended order. Numeric prefixes are recommended: 01_Intro, 02_Product, 03_Demo, 04_Outro.
-3. In the Project panel, select only those 3 or 4 sequence items. Do not select the media files inside them.
-4. Save a backup copy of your Premiere project before the first run.
+1. Edit each location/segment, then use Premiere Pro's **Nest** command to turn that group into one Nest sequence. Keep the segment's footage, audio, titles, and internal effects inside the Nest.
+2. Make sure the Nest sequences are visible in the Project panel. For the first test, place them in one bin if they are currently scattered across bins.
+3. Name the Nest sequences so they sort in the intended order. Numeric prefixes are recommended: 01_Intro, 02_Product, 03_Demo, 04_Outro.
+4. In the Project panel, select **only the 3 or 4 Nest sequences**. Do not select the parent/master sequence, source media, or clips on the Timeline.
+5. Save a backup copy of your Premiere project before the first run.
 
-The script sorts selected sequences alphabetically by name. It does not split a single long timeline into segments automatically.
+The script sorts selected Nest sequences alphabetically by name. It does not unpack or move the clips inside a Nest: each Nest is inserted into the new sequence as one nested block. The script does not automatically create Nests from markers or cuts on one long timeline.
 
 ## Run the script
 
@@ -57,8 +58,8 @@ The output extension is currently .mp4; use an H.264/MP4 preset. Other output fo
 
 ## Current scope and limitations
 
-- Supports exactly 3 or 4 selected sequence items.
-- Each segment must already be a separate sequence.
+- Supports exactly 3 or 4 selected Nest sequences (Project panel items of Sequence type).
+- Each segment must already be assembled as a separate Nest sequence.
 - Order is determined by an alphabetical sort of sequence names.
 - Every permutation is unique; source segments are not repeated within a variant.
 - Rendering is handed off to Adobe Media Encoder. The script does not monitor render completion or verify the resulting media files.
@@ -67,7 +68,7 @@ The output extension is currently .mp4; use an H.264/MP4 preset. Other output fo
 
 ## Safety / first test
 
-Run this first on a duplicate project with three short test sequences and a low-resolution H.264 preset. Confirm that the generated order, sequence settings, audio, titles, effects, and exports are correct before using it on a production project.
+Run this first on a duplicate project with three short test Nest sequences and a low-resolution H.264 preset. Confirm that the generated order, sequence settings, audio, titles, effects, and exports are correct before using it on a production project.
 
 The source code has been syntax-checked, but this version has not yet been runtime-tested in Premiere Pro and Adobe Media Encoder. Please report your Premiere version, operating system, and error details when opening an issue.
 
