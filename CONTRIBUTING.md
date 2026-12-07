@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve Premiere Pro Sequence Permutator.
+Thanks for helping improve Premiere Pro Sequence Variant Renderer.
 
 ## Before opening an issue
 
