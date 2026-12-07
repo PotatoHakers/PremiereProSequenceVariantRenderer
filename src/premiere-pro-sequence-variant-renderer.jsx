@@ -188,7 +188,7 @@
 
         try {
             var encoderLaunchResult = app.encoder.launchEncoder();
-            if (encoderLaunchResult === 0) {
+            if (encoderLaunchResult === true || encoderLaunchResult === 0) {
                 encoderReady = true;
             } else {
                 failedMessages.push(
