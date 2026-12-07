@@ -48,7 +48,7 @@ The script sorts selected Nest sequences alphabetically by name. It does not unp
 7. Run ExtendScript: Evaluate Script In Attached Host from the Command Palette (or use the extension's Eval in Host App action).
 8. Confirm the number of variants, choose an .epr preset, and choose the parent output folder.
 
-The script creates a timestamped output folder and uses one persistent project bin named `AUTO_Permutations`. Existing variants for the same set of source Nest sequences are reused instead of duplicated. Variants created by older timestamp-based releases can also be adopted: their nested clip order is checked by `ProjectItem.nodeId` before they are renamed and moved into the persistent bin. The project is saved before AME submission. The manifest records raw AME API return values, job IDs, and queue events.
+The script creates a timestamped subfolder inside the output folder you selected and uses one persistent project bin named `AUTO_Permutations`. Existing variants for the same set of source Nest sequences are reused instead of duplicated. Variants created by older timestamp-based releases can also be adopted: their nested clip order is checked by `ProjectItem.nodeId` before they are renamed and moved into the persistent bin. The project is saved before AME submission. The script first calls `app.encoder.launchEncoder()` and, if the result is not recognized as success, searches for and launches the installed `Adobe Media Encoder.exe` (preferring the version matching Premiere). It then waits before submitting jobs. The manifest records raw AME API return values, job IDs, and queue events.
 
 ## Output
 
@@ -62,7 +62,7 @@ The output extension is currently .mp4; use an H.264/MP4 preset. Other output fo
 - Each segment must already be assembled as a separate Nest sequence.
 - Order is determined by an alphabetical sort of sequence names.
 - Every permutation is unique; source segments are not repeated within a variant.
-- Rendering is handed off to Adobe Media Encoder. The script distinguishes a returned Job ID from the `onEncoderJobQueued` event; a boolean `true` alone is not treated as confirmation that a job entered the queue. The script does not monitor render completion or verify the resulting media files.
+- Rendering is handed off to Adobe Media Encoder. The script distinguishes a returned Job ID from the `onEncoderJobQueued` event; a boolean `true` alone is not treated as confirmation that a job entered the queue. The final dialog separately reports valid Job IDs and jobs without a Job ID. The script does not monitor render completion or verify the resulting media files.
 - A failed render submission may leave the generated sequence in the project for inspection.
 - Runtime behavior can vary by Premiere Pro / Media Encoder version and operating system.
 
