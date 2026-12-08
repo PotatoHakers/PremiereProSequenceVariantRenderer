@@ -1,81 +1,110 @@
 # Premiere Pro Sequence Variant Renderer
 
-**Generate every possible ordering of selected Premiere Pro sequences and queue each variant for Adobe Media Encoder rendering.**
+**Generate every unique ordering of 3 or 4 selected Premiere Pro Nest sequences, create matching Premiere sequences, and queue them for Adobe Media Encoder rendering.**
 
 [Русская версия](README.ru.md)
 
 > Independent community project. Not affiliated with or endorsed by Adobe.
 
-## What it does
+## Features
 
-Select 3 or 4 **Nest sequences** in the Premiere Pro Project panel. Each Nest can contain any number of video, audio, title, and effect layers; the script treats each Nest as one intact block and creates every unique ordering:
+- Treats each selected Nest sequence as one intact segment; clips inside the Nest are not unpacked.
+- Generates all permutations: 6 variants for 3 segments, 24 for 4.
+- Prompts for a shared base name and uses the same name for the Premiere sequence and rendered MP4 (for example, `mix0854_132`).
+- Selects 3 or 4 Nest sequences from the Project panel.
+- Creates or reuses generated sequences in one project bin named `AUTO_Permutations`.
+- Checks existing sequence contents before reusing a name; it does not silently reuse a different sequence.
+- Remembers an exported AME preset as `epr.epr` in the user's application data folder.
+- Prompts for the output folder on every run and creates a timestamped subfolder.
+- Saves the Premiere project before submitting jobs to Adobe Media Encoder.
+- Writes `variants.txt` with generated names, sequence actions, queue job IDs, and errors.
 
-| Selected segments | Variants |
-| ---: | ---: |
-| 3 | 6 |
-| 4 | 24 |
+## Compatibility
 
-For each ordering, it creates a new parent Premiere Pro sequence and inserts the selected Nests as nested clips in that order. The original Nests and the original master edit are left untouched. Generated sequences are placed in a project bin and submitted to Adobe Media Encoder (AME). It also creates an output folder and a variants.txt manifest mapping numeric IDs to source sequence names.
+The current script targets **Adobe Premiere Pro 2024 and Adobe Media Encoder on Windows 11**. The owner has tested the core workflow in this environment. Other Premiere Pro / AME versions and macOS have not yet been verified.
+
+The implementation is an ExtendScript (`.jsx`) script. A UXP panel may be considered as a future enhancement; it is not included in this release.
 
 ## Requirements
 
-- Adobe Premiere Pro with ExtendScript scripting support
-- Adobe Media Encoder installed
+- Adobe Premiere Pro 2024
+- Adobe Media Encoder
+- Windows 11
 - Visual Studio Code
 - Adobe ExtendScript Debugger extension for VS Code
-- An AME .epr export preset for H.264/MP4
-
-The current implementation is an ExtendScript JSX script. Adobe has moved new third-party extensibility toward UXP, while its scripting guide states that ExtendScript integrations remain supported. A UXP panel is a possible future direction, not part of this release.
+- An Adobe Media Encoder `.epr` export preset (H.264/MP4 recommended)
 
 ## Prepare your Premiere project
 
-1. Edit each location/segment, then use Premiere Pro's **Nest** command to turn that group into one Nest sequence. Keep the segment's footage, audio, titles, and internal effects inside the Nest.
-2. Make sure the Nest sequences are visible in the Project panel. For the first test, place them in one bin if they are currently scattered across bins.
-3. Name the Nest sequences so they sort in the intended order. Numeric prefixes are recommended: 01_Intro, 02_Product, 03_Demo, 04_Outro.
-4. In the Project panel, select **only the 3 or 4 Nest sequences**. Do not select the parent/master sequence, source media, or clips on the Timeline.
+1. Edit each location or segment.
+2. Select the clips that belong to that segment and use **Nest** so the whole segment becomes one Nest sequence.
+3. Give the Nest sequences names that sort in the desired order. Numeric prefixes are recommended:
+   - `01_LOCATION`
+   - `02_LOCATION`
+   - `03_LOCATION`
+   - `04_LOCATION`
+4. In the Project panel, select only the 3 or 4 Nest sequence items. Do not select the master sequence, source media, or clips on the timeline.
 5. Save a backup copy of your Premiere project before the first run.
 
-The script sorts selected Nest sequences alphabetically by name. It does not unpack or move the clips inside a Nest: each Nest is inserted into the new sequence as one nested block. The script does not automatically create Nests from markers or cuts on one long timeline.
+The script sorts selected Nest sequence names alphabetically. The first item becomes segment 1, the second becomes segment 2, and so on. The exact Nest names are otherwise up to you.
 
 ## Run the script
 
-1. Install Visual Studio Code and the Adobe ExtendScript Debugger extension.
-2. Open this repository folder in VS Code.
-3. Open your Premiere Pro project and leave Premiere running.
-4. In VS Code, open Run and Debug and choose Attach to Premiere Pro.
-5. Attach to the running Premiere Pro host.
-6. Open src/premiere-pro-sequence-variant-renderer.jsx.
-7. Run ExtendScript: Evaluate Script In Attached Host from the Command Palette (or use the extension's Eval in Host App action).
-8. Confirm the number of variants. On the first run, choose an `.epr` preset; the script copies it to a stable `epr.epr` file in the user settings folder and reuses it automatically on later runs. Choose the output folder for finished videos on every run.
+1. Open the Premiere project and keep Premiere Pro running.
+2. In VS Code, open this repository folder.
+3. Install and enable **Adobe ExtendScript Debugger**.
+4. Open **Run and Debug**, choose **Attach to Premiere Pro**, and attach to the running Premiere host.
+5. Open `src/premiere-pro-sequence-variant-renderer.jsx`.
+6. Select 3 or 4 Nest sequences in Premiere's Project panel.
+7. Run **ExtendScript: Evaluate Script In Attached Host** from the VS Code Command Palette.
+8. Enter a base name, for example `mix0854`.
+9. On the first run, choose an exported `.epr` preset. The script copies it to:
+   `%APPDATA%/PremiereProSequenceVariantRenderer/epr.epr`
+   Later runs reuse this saved preset automatically.
+10. Choose the output folder for this run.
 
-The script creates a timestamped subfolder inside the output folder you selected and uses one persistent project bin named `AUTO_Permutations`. Existing variants for the same set of source Nest sequences are reused instead of duplicated. Variants created by older timestamp-based releases can also be adopted: their nested clip order is checked by `ProjectItem.nodeId` before they are renamed and moved into the persistent bin. The project is saved before AME submission. The script first calls `app.encoder.launchEncoder()` and, if the result is not recognized as success, searches for and launches the installed `Adobe Media Encoder.exe` (preferring the version matching Premiere). If the API returns no Job IDs, the script makes a second direct launch attempt, waits, and retries only variants that still have no Job ID. The manifest records raw AME API return values, job IDs, and queue events.
+The script creates a timestamped subfolder named `Sequence_Permutations_YYYYMMDD_HHMMSS` inside the chosen output folder.
 
-## Output
+## Naming
 
-A run creates files such as 001_123.mp4, 002_132.mp4, and so on, plus variants.txt. It also creates a bin in the Premiere project named AUTO_Permutations_<timestamp> containing the generated sequences.
+The base name is combined with the order of the selected Nest sequences. The same name is used for the generated Premiere sequence and the output file.
 
-The output extension is currently .mp4; use an H.264/MP4 preset. Other output formats are not configurable yet.
+For three Nest sequences and base name `mix0854`:
 
-## Current scope and limitations
+- `mix0854_123.mp4`
+- `mix0854_132.mp4`
+- `mix0854_213.mp4`
+- `mix0854_231.mp4`
+- `mix0854_312.mp4`
+- `mix0854_321.mp4`
 
-- Supports exactly 3 or 4 selected Nest sequences (Project panel items of Sequence type).
-- Each segment must already be assembled as a separate Nest sequence.
-- Order is determined by an alphabetical sort of sequence names.
-- Every permutation is unique; source segments are not repeated within a variant.
-- Rendering is handed off to Adobe Media Encoder. The script distinguishes a returned Job ID from the `onEncoderJobQueued` event; a boolean `true` alone is not treated as confirmation that a job entered the queue. The final dialog separately reports valid Job IDs and jobs without a Job ID. The script does not monitor render completion or verify the resulting media files.
-- A failed render submission may leave the generated sequence in the project for inspection.
-- Runtime behavior can vary by Premiere Pro / Media Encoder version and operating system.
+The generated Premiere sequences use those same names. Spaces in the base name become underscores; characters invalid in Windows filenames are replaced with underscores.
 
-## Safety / first test
+## Output and reuse behavior
 
-Run this first on a duplicate project with three short test Nest sequences and a low-resolution H.264 preset. Confirm that the generated order, sequence settings, audio, titles, effects, and exports are correct before using it on a production project.
+- All generated sequences are stored in the persistent `AUTO_Permutations` bin.
+- Existing sequences with the same generated name are reused only when their nested clip order matches the selected Nest items.
+- A name collision with different contents is reported rather than overwritten.
+- The script does not delete source or generated sequences.
+- The output folder is selected on every run; each run creates a new timestamped subfolder.
+- The selected EPR preset can be changed by deleting `%APPDATA%/PremiereProSequenceVariantRenderer/epr.epr`. The next run will ask for a new preset.
 
-The source code has been syntax-checked, but this version has not yet been runtime-tested in Premiere Pro and Adobe Media Encoder. Please report your Premiere version, operating system, and error details when opening an issue.
+## Adobe Media Encoder
+
+The script creates and saves the generated Premiere sequences first. It then calls `app.encoder.launchEncoder()`, waits for AME to initialize, submits each sequence with `encodeSequence()`, and calls `startBatch()` when at least one valid job ID is returned.
+
+The final dialog and `variants.txt` report how many jobs returned a valid AME Job ID and how many did not. A returned job ID confirms queue submission through the API; it does not prove that the render later completed successfully. Check the AME queue and the resulting files.
+
+## First test
+
+Use a duplicate Premiere project with three short Nest sequences and a low-resolution H.264 preset. Confirm the generated order, sequence names, sound, effects, titles, queue entries, and exported MP4 files before using the script on a production project.
+
+The repository does not include an automated Premiere Pro integration test suite. Runtime compatibility outside the tested Windows 11 / Premiere Pro 2024 setup remains unverified.
 
 ## Contributing
 
-Bug reports, tested compatibility notes, and pull requests are welcome. See CONTRIBUTING.md.
+Bug reports, tested compatibility notes, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT. See LICENSE.
+MIT. See [LICENSE](LICENSE).
